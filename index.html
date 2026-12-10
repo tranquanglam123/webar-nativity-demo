@@ -23,10 +23,22 @@
   <section id="intro">
     <div class="intro-star" aria-hidden="true">&#10022;</div>
     <h1>The Star of Bethlehem</h1>
-    <p>Point your camera at the <b>Follow the Star</b> poster and watch the star rise out of it.</p>
-    <button id="start" type="button">Tap to start</button>
-    <p class="fine">Works in Safari and Chrome. No app needed. Camera stays on your phone.</p>
+    <p id="route-text">Checking what your phone can do…</p>
+    <div id="primary"></div>
+    <p id="poster-link" hidden>
+      <button type="button" class="link">Or use the poster instead</button>
+    </p>
+    <p class="fine">No app needed. The camera stays on your phone.</p>
   </section>
+
+  <!-- shown over the camera view in world mode (WebXR dom-overlay) -->
+  <div id="xr-overlay" hidden>
+    <div id="xr-msg"></div>
+    <div class="xr-buttons">
+      <button id="xr-move" type="button" hidden>Move the star</button>
+      <button id="xr-exit" type="button">Exit</button>
+    </div>
+  </div>
 
   <div id="hint" hidden>
     <span class="dot"></span> Point at the <b>Follow the Star</b> poster

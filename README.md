@@ -1,67 +1,82 @@
 # Star of Bethlehem: WebAR demo
 
-Scan a QR code, point the phone at the **Follow the Star** poster, and a 3D Star of
-Bethlehem rises out of the printed star, with a stream of glitter falling to the stable.
-It runs in the phone's browser (Safari on iPhone, Chrome on Android). No app, no paid
-platform, no hosting fees: static files on GitHub Pages.
+One link, one QR code, no app, no account, no platform fees. Static files on GitHub Pages.
+The page checks what the visitor's phone can do and picks the best AR experience it supports:
+
+| Phone | What the visitor gets |
+|---|---|
+| **Android, Chrome, ARCore phone** | **World mode.** Point at the floor and tap. The star appears **in the room**, fixed in place with a WebXR anchor. Visitors can walk around it. No poster needed. |
+| **iPhone** | **AR Quick Look**, Apple's built-in AR viewer. The star is placed on the floor and anchored by ARKit. |
+| Android, other browser | A one-tap "Open in Chrome" button for world mode (plain Android intent link, nothing to install) |
+| Anything else | **Poster mode**: point at the *Follow the Star* poster and the star rises out of it (MindAR image tracking) |
+
+Poster mode is always offered as a fallback ("Or use the poster instead"). Add `?mode=poster` to force it.
 
 **Live:** https://tranquanglam123.github.io/webar-nativity-demo/
-**Marker to point at:** [`assets/marker-star.png`](assets/marker-star.png) (print it, or open it on another screen)
+**Poster:** [`assets/marker-star.png`](assets/marker-star.png) · **QR + poster test card:** [`media/test-card.png`](media/test-card.png)
 
-![Automated test: fake camera feed of the poster, tracked in desktop Chrome](media/fakecam-test.png)
+![World mode, desktop test with a simulated phone: intro, floor reticle, placed star, same star after walking to its side](media/world-mode-test.png)
 
-*Screenshot from the automated desktop test (`tools/test_fakecam.mjs`), using a synthetic camera feed rather than a phone.*
+*World mode in the automated desktop test. The phone is simulated (see "How it was tested"), so the background is dark instead of camera video.*
 
-**Quick phone test:** open [`media/test-card.png`](media/test-card.png) on a laptop. Scan its QR code with the phone, tap start, then point the phone at the poster on the same screen.
+![Poster mode, desktop test with a fake camera feed](media/fakecam-test.png)
 
 ## How it works
 
 | Part | What |
 |---|---|
-| Tracking | [MindAR](https://github.com/hiukim/mind-ar-js) 1.2.5 image tracking. The poster is compiled into `targets/star.mind`. |
-| Rendering | three.js r160. The star, glow, light rays and particles are all built in code, so there are no model files to download and no asset licences to check. |
-| Hosting | Plain static files. MindAR and three.js are vendored in `vendor/`, so the page doesn't depend on a CDN on the day. |
-| Phone UX | A tap-to-start screen, so the camera prompt never comes unexplained. The star appears after 2 good frames and rides out about 0.4 s of shaky tracking. When the poster leaves the view, the star doesn't vanish: the phone's gyro holds it in place for 6 s (2 s frozen if there's no gyro), then it fades. Add `?gyro=0` to the URL to compare without the gyro hold. The rise-up intro replays only after a real absence. |
+| World mode (`world.js`) | WebXR `immersive-ar` with `hit-test` (required), plus `anchors` and `dom-overlay` (optional). A reticle shows on floor-like surfaces only (surface normal close to vertical). Tapping places the star facing the visitor and creates an `XRAnchor`, so ARCore keeps it fixed as its map of the room improves. "Move the star" re-places it and deletes the old anchor. |
+| iPhone (`assets/star.usdz`) | `<a rel="ar">` opens AR Quick Look. The USDZ is exported from the same star geometry by `tools/make_usdz.mjs` (three.js USDZExporter), with horizontal-plane anchoring. The star floats 1.6 m above a glowing floor disc. |
+| Poster mode (`poster.js`) | MindAR 1.2.5 image tracking on a stained-glass poster. The star shows after 2 good frames and survives about 0.4 s of shaky tracking. When the poster leaves the view, the phone's gyro holds the star in place for 6 s, then it fades. |
+| Shared scene (`star-scene.js`) | The star, glow, light rays, orbiting sparkles and glitter stream, all built in code. No model files, no asset licences. |
+| Routing (`app.js`) | Feature detection (`navigator.xr.isSessionSupported('immersive-ar')`, `relList.supports('ar')`) plus a user-agent check. Errors are shown on screen so a phone tester can screenshot them. |
+| Hosting | Plain static files; three.js and MindAR are vendored in `vendor/`, so there's no CDN dependency on the day. |
+
+## How it was tested, and what that shows
+
+| Test | What it covers | Result |
+|---|---|---|
+| `tools/test_world.mjs` | World mode end to end, against **a fake WebXR runtime** (`tools/xr-mock.js`: simulated phone pose, floor hit-test, anchors) running the real three.js and `world.js` code | 14/14 pass: routing, session features, reticle and guidance text, tap to place, anchor created, star stays put when walking to its side, Move re-anchors, Exit cleans up, no errors |
+| `tools/test_routes.mjs` | Which experience each phone gets (spoofed user agents) | 6/6 pass |
+| `tools/test_fakecam.mjs` | Poster mode, real GPU, fake camera video of the poster | Found in about 1.6 to 3 s, keeps tracking |
+| `tools/test_hold.mjs` | Poster leaves the view: star is held, then fades | Pass |
+
+What the tests **don't** prove: that ARCore and Apple's Quick Look behave on real devices. The
+WebXR runtime in `test_world.mjs` is a simulation. The real checks are a Samsung Galaxy A33 (ARCore,
+Chrome) for world mode, and any iPhone for Quick Look.
+
+Lesson from the first poster: a dark night sky full of identical star dots only tracked with Chrome's
+software renderer, never on a GPU or a phone. The stained-glass design fixes that: every lead-line
+junction is a unique corner. Always test markers in GPU mode.
 
 ## Files
 
 ```
-index.html, app.js, style.css   the experience
-targets/star.mind               compiled image target
-assets/marker-star.png          the stained-glass poster (1000x1000, print at A4/A3)
-vendor/                         MindAR + three.js (self-hosted)
-tools/make_marker.py            generates the poster art (seeded, reproducible)
-tools/compile_target.mjs        poster -> .mind using MindAR's compiler in headless Chrome
-tools/test_fakecam.mjs          end-to-end test: fake camera video of the poster -> wait for tracking -> screenshot
-tools/test_hold.mjs             poster then bare wall: checks the star is held, then fades (timeline T/h/.)
-tools/make_fakecam.py           builds the fake camera frame (poster on a wall, tilted)
-tools/make_card.py              QR + poster test card
-tools/serve.mjs                 local static server
+index.html, style.css        page + UI
+app.js                       picks the experience for this phone
+world.js                     WebXR world mode (hit-test + anchors)
+poster.js                    MindAR poster mode (+ gyro hold)
+star-scene.js                the star scene, shared
+assets/star.usdz             iPhone AR Quick Look model
+assets/marker-star.png       the poster;  targets/star.mind = its compiled MindAR target
+vendor/                      three.js r160 + MindAR 1.2.5 (self-hosted)
+tools/make_marker.py         poster art (seeded)          tools/compile_target.mjs  poster -> .mind
+tools/make_usdz.mjs          star -> USDZ                 tools/make_card.py        QR + poster test card
+tools/xr-mock.js             fake WebXR runtime           tools/test_world.mjs      world-mode test
+tools/test_routes.mjs        routing test                 tools/test_fakecam.mjs    poster-mode test
+tools/test_hold.mjs          hold/fade test               tools/serve.mjs           local static server
 ```
 
 ## Run locally
 
 ```bash
-npm install --ignore-scripts   # only needed for the tools (puppeteer-core)
-node tools/serve.mjs 8080      # then open http://localhost:8080
+npm install --ignore-scripts   # tools only (puppeteer-core)
+node tools/serve.mjs 8080
 ```
 
-The camera needs HTTPS on a phone, so use the GitHub Pages URL (or a tunnel) for phone tests.
-
-## How it was tested, and what that shows
-
-- **Automated:** `tools/test_fakecam.mjs` opens the page in Chrome on the **real GPU**, feeds it a fake
-  camera video of the poster hung on a wall, and checks that MindAR finds the poster and keeps
-  tracking it. Result: found in 1.6 to 1.8 s at 470 px with a 7 degree tilt, at 600 px straight on, and at 340 px with a 12 degree tilt.
-  MindAR's own example target scores 1.6 s on the same test. It's a desktop test with a
-  synthetic camera, **not footage from a phone**.
-- **Lesson from v1:** the first poster was a dark night sky full of small, identical star dots. It
-  tracked only with Chrome's software renderer, never on the GPU, and failed on a real phone.
-  Identical dots give the tracker nothing distinctive to match. The stained-glass design fixes
-  that: every lead-line junction is a unique corner. Always test markers in GPU mode.
-- **Phone:** to be checked on a real iPhone and Android before use at an event.
+Phones need HTTPS for the camera and WebXR, so test on the GitHub Pages URL.
 
 ## Adding the other scenes
 
-Each scene is one more compiled marker plus one more scene builder. MindAR can compile
-several posters into one `.mind` file (`addAnchor(0..n)`), or each scene can have its own page and QR code.
+Each scene is one more scene builder (or a GLB model) plus a USDZ for iPhone. World mode places
+any of them the same way. In poster mode, MindAR can compile several posters into one `.mind`.
