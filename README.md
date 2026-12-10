@@ -28,7 +28,7 @@ platform, no hosting fees: static files on GitHub Pages.
 ```
 index.html, app.js, style.css   the experience
 targets/star.mind               compiled image target
-assets/marker-star.png          the poster (1000x1000, print at A4/A3)
+assets/marker-star.png          the stained-glass poster (1000x1000, print at A4/A3)
 vendor/                         MindAR + three.js (self-hosted)
 tools/make_marker.py            generates the poster art (seeded, reproducible)
 tools/compile_target.mjs        poster -> .mind using MindAR's compiler in headless Chrome
@@ -49,11 +49,15 @@ The camera needs HTTPS on a phone, so use the GitHub Pages URL (or a tunnel) for
 
 ## How it was tested, and what that shows
 
-- **Automated:** `tools/test_fakecam.mjs` feeds headless Chrome a fake camera video of the poster
-  on a wall, tilted 7 degrees, and checks that MindAR finds and keeps tracking it. It's a desktop test with a synthetic camera, **not footage from a phone**.
-- **Known quirk:** on the dev machine (RTX 5060, Chrome/ANGLE), detection only worked with the
-  software renderer (SwiftShader); the GPU path never locked on and showed no errors. Phones use
-  different GPU stacks, which is why the phone test below matters.
+- **Automated:** `tools/test_fakecam.mjs` opens the page in Chrome on the **real GPU**, feeds it a fake
+  camera video of the poster hung on a wall, and checks that MindAR finds the poster and keeps
+  tracking it. Result: found in 1.6 to 1.8 s at 470 px with a 7 degree tilt, at 600 px straight on, and at 340 px with a 12 degree tilt.
+  MindAR's own example target scores 1.6 s on the same test. It's a desktop test with a
+  synthetic camera, **not footage from a phone**.
+- **Lesson from v1:** the first poster was a dark night sky full of small, identical star dots. It
+  tracked only with Chrome's software renderer, never on the GPU, and failed on a real phone.
+  Identical dots give the tracker nothing distinctive to match. The stained-glass design fixes
+  that: every lead-line junction is a unique corner. Always test markers in GPU mode.
 - **Phone:** to be checked on a real iPhone and Android before use at an event.
 
 ## Adding the other scenes

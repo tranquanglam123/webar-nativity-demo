@@ -139,7 +139,7 @@ async function start() {
 
   const mindar = new MindARThree({
     container: $("ar"),
-    imageTargetSrc: "./targets/star.mind",
+    imageTargetSrc: params.get("target") || "./targets/star.mind", // ?target= is for testing other markers
     uiScanning: "no",
     uiLoading: "yes",
     uiError: "yes",

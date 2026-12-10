@@ -20,9 +20,9 @@ wall = wall.filter(ImageFilter.GaussianBlur(1.2))
 
 SZ = int(sys.argv[3]) if len(sys.argv) > 3 else 470
 ANG = float(sys.argv[4]) if len(sys.argv) > 4 else 7
-m = marker.resize((SZ, SZ))
+m = marker.resize((SZ, round(SZ * marker.height / marker.width)))
 m = m.rotate(ANG, expand=True, fillcolor=(0, 0, 0))
-mask = Image.new("L", (SZ, SZ), 255).rotate(ANG, expand=True)
+mask = Image.new("L", (SZ, round(SZ * marker.height / marker.width)), 255).rotate(ANG, expand=True)
 wall.paste(m, (W // 2 - m.width // 2 + 60, H // 2 - m.height // 2), mask)
 wall = wall.filter(ImageFilter.GaussianBlur(0.6))  # a little camera softness
 wall.save(sys.argv[2])

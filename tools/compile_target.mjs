@@ -12,8 +12,9 @@ const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const server = await serve(8091);
 const browser = await puppeteer.launch({
   executablePath: CHROME,
-  headless: true,
-  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  // Real GPU, like a phone. (Set SWIFTSHADER=1 for the software renderer.)
+  headless: process.env.SWIFTSHADER ? true : false,
+  args: process.env.SWIFTSHADER ? ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] : [],
 });
 try {
   const page = await browser.newPage();
