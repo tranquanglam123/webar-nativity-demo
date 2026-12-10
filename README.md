@@ -21,7 +21,7 @@ platform, no hosting fees: static files on GitHub Pages.
 | Tracking | [MindAR](https://github.com/hiukim/mind-ar-js) 1.2.5 image tracking. The poster is compiled into `targets/star.mind`. |
 | Rendering | three.js r160. The star, glow, light rays and particles are all built in code, so there are no model files to download and no asset licences to check. |
 | Hosting | Plain static files. MindAR and three.js are vendored in `vendor/`, so the page doesn't depend on a CDN on the day. |
-| Phone UX | A tap-to-start screen, so the camera prompt never comes unexplained. A hint shows while the poster is out of view, and the rise-up intro replays only after the poster has been lost for 3 s, not on every tracking flicker. |
+| Phone UX | A tap-to-start screen, so the camera prompt never comes unexplained. The star appears after 2 good frames and rides out about 0.4 s of shaky tracking. When the poster leaves the view, the star doesn't vanish: the phone's gyro holds it in place for 6 s (2 s frozen if there's no gyro), then it fades. Add `?gyro=0` to the URL to compare without the gyro hold. The rise-up intro replays only after a real absence. |
 
 ## Files
 
@@ -33,6 +33,7 @@ vendor/                         MindAR + three.js (self-hosted)
 tools/make_marker.py            generates the poster art (seeded, reproducible)
 tools/compile_target.mjs        poster -> .mind using MindAR's compiler in headless Chrome
 tools/test_fakecam.mjs          end-to-end test: fake camera video of the poster -> wait for tracking -> screenshot
+tools/test_hold.mjs             poster then bare wall: checks the star is held, then fades (timeline T/h/.)
 tools/make_fakecam.py           builds the fake camera frame (poster on a wall, tilted)
 tools/make_card.py              QR + poster test card
 tools/serve.mjs                 local static server

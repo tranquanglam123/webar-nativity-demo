@@ -6,7 +6,10 @@ const PAINTED_STAR = new THREE.Vector3(0.19, 0.25, 0.0); // where the star is pr
 const HOVER = new THREE.Vector3(0.17, 0.3, 0.22); // where the 3D star floats
 const STABLE = new THREE.Vector3(0.15, -0.25, 0.02); // the lit stable doorway
 const INTRO_SECONDS = 1.6;
-const REPLAY_AFTER_LOST_SECONDS = 3;
+const HOLD_SECONDS = 6; // keep the star in place (gyro) after the poster leaves the view
+const HOLD_SECONDS_NO_GYRO = 2; // without a gyro we can only freeze it, so hold briefly
+const FADE_SECONDS = 0.8;
+const REPLAY_AFTER_LOST_SECONDS = HOLD_SECONDS + FADE_SECONDS; // replay the rise only after a real absence
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -71,6 +74,7 @@ function makeStarMesh() {
   geo.center();
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffe2a0, emissive: 0xffb43a, emissiveIntensity: 0.9, metalness: 0.55, roughness: 0.28,
+    transparent: true, // so it can fade out after the poster is lost
   });
   return new THREE.Mesh(geo, mat);
 }
@@ -132,10 +136,35 @@ function buildBeam(count = 320) {
   return { points: new THREE.Points(geo, mat), seeds };
 }
 
+// ---------- gyro: phone orientation as a three.js camera quaternion ----------
+// Same maths as three.js's old DeviceOrientationControls.
+const gyro = { q: new THREE.Quaternion(), ok: false };
+{
+  const euler = new THREE.Euler(), q0 = new THREE.Quaternion(), zee = new THREE.Vector3(0, 0, 1);
+  const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // camera looks out the back, not the top
+  window.addEventListener("deviceorientation", (e) => {
+    if (e.alpha == null || params.get("gyro") === "0") return; // ?gyro=0 turns the hold-in-place off, for A/B tests
+    const d = THREE.MathUtils.DEG2RAD;
+    const orient = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * d;
+    euler.set(e.beta * d, e.alpha * d, -e.gamma * d, "YXZ");
+    gyro.q.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee, -orient));
+    gyro.ok = true;
+  });
+}
+
+async function askGyroPermission() {
+  // iOS 13+ needs an explicit permission prompt, from inside a tap handler.
+  const DOE = window.DeviceOrientationEvent;
+  if (DOE && typeof DOE.requestPermission === "function") {
+    try { await DOE.requestPermission(); } catch { /* denied: we fall back to freezing */ }
+  }
+}
+
 // ---------- AR ----------
 async function start() {
   $("start").disabled = true;
   $("start").textContent = "Starting camera…";
+  await askGyroPermission();
 
   const mindar = new MindARThree({
     container: $("ar"),
@@ -145,6 +174,8 @@ async function start() {
     uiError: "yes",
     filterMinCF: 0.0001, // less jitter
     filterBeta: 0.01, // still responsive when the phone moves
+    warmupTolerance: 2, // show after 2 good frames (default 5)
+    missTolerance: 12, // ride out ~0.4 s of shaky frames before calling it lost (default 5)
   });
   const { renderer, scene, camera } = mindar;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -159,22 +190,39 @@ async function start() {
   const anchor = mindar.addAnchor(0);
   const S = buildStarGroup();
   const beam = buildBeam();
-  anchor.group.add(S.group, beam.points);
+  // The content does not live under MindAR's anchor (which is hidden the instant tracking
+  // drops). It follows the anchor while tracked, and is held in place by the gyro after.
+  const content = new THREE.Group();
+  content.matrixAutoUpdate = false;
+  content.visible = false;
+  content.add(S.group, beam.points);
+  scene.add(content);
+
+  // pose of the content in camera space (MindAR's camera sits at the origin)
+  const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(1, 1, 1) };
+  const target = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+  const held = { p: new THREE.Vector3(), q: new THREE.Quaternion(), gyro: new THREE.Quaternion() };
+  const delta = new THREE.Quaternion();
 
   // state
-  let foundAt = -1, lostAt = -Infinity, introStart = -1;
+  let tracking = false, hasPose = false, lostAt = -Infinity, introStart = -1;
   const clock = new THREE.Clock();
+  const holdFor = () => (gyro.ok ? HOLD_SECONDS : HOLD_SECONDS_NO_GYRO);
 
   anchor.onTargetFound = () => {
     const now = clock.elapsedTime;
-    if (introStart < 0 || now - lostAt > REPLAY_AFTER_LOST_SECONDS) introStart = now;
-    foundAt = now;
+    const away = now - lostAt;
+    if (introStart < 0 || away > REPLAY_AFTER_LOST_SECONDS) introStart = now;
+    if (!hasPose || away > holdFor() + FADE_SECONDS) hasPose = false; // snap, don't glide in from a stale spot
+    tracking = true;
     $("hint").hidden = true;
   };
   anchor.onTargetLost = () => {
     lostAt = clock.elapsedTime;
-    foundAt = -1;
-    $("hint").hidden = false;
+    tracking = false;
+    held.p.copy(pose.p);
+    held.q.copy(pose.q);
+    held.gyro.copy(gyro.q);
   };
 
   const easeOutBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
@@ -186,9 +234,35 @@ async function start() {
     const t = clock.elapsedTime;
     const k = introStart < 0 ? 0 : Math.min((t - introStart) / INTRO_SECONDS, 1);
 
-    // MindAR's camera works in marker pixels and scales the anchor to make the poster
+    // ---- where the content is, and how visible ----
+    let vis = 0;
+    if (tracking) {
+      anchor.group.matrix.decompose(target.p, target.q, target.s);
+      if (!hasPose) { pose.p.copy(target.p); pose.q.copy(target.q); pose.s.copy(target.s); hasPose = true; }
+      const a = 1 - Math.exp(-dt * 18); // smoothing, frame-rate independent
+      pose.p.lerp(target.p, a);
+      pose.q.slerp(target.q, a);
+      pose.s.lerp(target.s, a);
+      vis = 1;
+    } else if (hasPose) {
+      const away = t - lostAt;
+      vis = THREE.MathUtils.clamp(1 - (away - holdFor()) / FADE_SECONDS, 0, 1);
+      if (gyro.ok) {
+        // Phone turned by R since the loss; a world-fixed object turns by R^-1 in camera space.
+        delta.copy(gyro.q).invert().multiply(held.gyro);
+        pose.p.copy(held.p).applyQuaternion(delta);
+        pose.q.copy(delta).multiply(held.q);
+      }
+      if (vis === 0) hasPose = false;
+    }
+    content.visible = vis > 0;
+    content.matrix.compose(pose.p, pose.q, pose.s);
+    content.matrixWorldNeedsUpdate = true;
+    $("hint").hidden = vis > 0;
+
+    // MindAR's camera works in marker pixels and the anchor scales the poster to
     // 1 unit wide; point sprites ignore object scale, so scale their size by hand.
-    const worldScale = anchor.group.matrixWorld.getMaxScaleOnAxis() || 1;
+    const worldScale = pose.s.x || 1;
     beam.points.material.size = 0.035 * worldScale;
     S.orbit.material.size = 0.03 * worldScale * S.group.scale.x;
 
@@ -202,9 +276,10 @@ async function start() {
     S.star.rotation.y = Math.sin(t * 0.7) * 0.35;
     S.star.rotation.z = Math.sin(t * 0.4) * 0.08;
     S.star.material.emissiveIntensity = 0.8 + 0.25 * Math.sin(t * 2.2);
-    S.glow.material.opacity = (0.75 + 0.2 * Math.sin(t * 2.2)) * k;
+    S.star.material.opacity = vis;
+    S.glow.material.opacity = (0.75 + 0.2 * Math.sin(t * 2.2)) * k * vis;
     S.glow.scale.setScalar(0.85 + 0.07 * Math.sin(t * 2.2));
-    S.rays.children.forEach((m, i) => (m.material.opacity = (i < 2 ? 0.9 : 0.5) * k * (0.75 + 0.25 * Math.sin(t * 3 + i))));
+    S.rays.children.forEach((m, i) => (m.material.opacity = (i < 2 ? 0.9 : 0.5) * k * vis * (0.75 + 0.25 * Math.sin(t * 3 + i))));
 
     // keep the glow and rays facing the camera (billboard inside the anchor)
     S.glow.quaternion.copy(S.group.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.quaternion));
@@ -218,7 +293,7 @@ async function start() {
       op.setXYZ(i, Math.cos(a) * o.r, Math.sin(a) * o.r * 0.9, o.z + Math.sin(a * 2) * 0.03);
     });
     op.needsUpdate = true;
-    S.orbit.material.opacity = k;
+    S.orbit.material.opacity = k * vis;
 
     // glitter beam: star -> stable, starts after the star has risen
     const beamOn = Math.max(0, Math.min((t - introStart - INTRO_SECONDS * 0.6) / 0.8, 1));
@@ -230,7 +305,7 @@ async function start() {
       const y = HOVER.y + (STABLE.y - HOVER.y) * s.t;
       const z = HOVER.z + (STABLE.z - HOVER.z) * s.t + Math.sin(s.j + t * 2) * s.w;
       bp.setXYZ(i, x, y, z);
-      const tw = (0.55 + 0.45 * Math.sin(t * 6 + s.j * 5)) * (1 - s.t * 0.6) * beamOn * (introStart < 0 ? 0 : 1);
+      const tw = (0.55 + 0.45 * Math.sin(t * 6 + s.j * 5)) * (1 - s.t * 0.6) * beamOn * vis * (introStart < 0 ? 0 : 1);
       bc.setXYZ(i, tw, tw * 0.88, tw * 0.6);
     });
     bp.needsUpdate = bc.needsUpdate = true;
@@ -245,8 +320,7 @@ async function start() {
     return;
   }
   $("intro").remove();
-  $("hint").hidden = false;
-  window.__ar = { mindar, anchor, isTracking: () => foundAt >= 0 };
+  window.__ar = { mindar, anchor, isTracking: () => tracking, isVisible: () => content.visible };
 }
 
 function showError(e) {
