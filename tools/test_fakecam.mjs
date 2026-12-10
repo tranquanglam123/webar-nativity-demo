@@ -1,6 +1,7 @@
 // End-to-end check without a phone: feed Chrome a fake camera video of the
 // poster, wait until MindAR reports the target as tracked, screenshot.
 // usage: node tools/test_fakecam.mjs <camera.y4m> <out.png> [waitAfterFoundMs]
+// BASE_URL=https://... tests the deployed site instead of a local server.
 import puppeteer from "puppeteer-core";
 import { resolve } from "node:path";
 import { serve } from "./serve.mjs";
@@ -8,7 +9,8 @@ import { serve } from "./serve.mjs";
 const [y4m, out = "test-shot.png", after = "2500"] = process.argv.slice(2);
 const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
 
-const server = await serve(8092);
+const BASE = process.env.BASE_URL || "http://localhost:8092/";
+const server = process.env.BASE_URL ? null : await serve(8092);
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -27,7 +29,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.goto("http://localhost:8092/?autostart", { waitUntil: "load" });
+  await page.goto(new URL("?autostart", BASE).href, { waitUntil: "load" });
   const t0 = Date.now();
   await page.waitForFunction(() => window.__ar && window.__ar.isTracking(), { timeout: 60000, polling: 200 });
   console.log(`target found after ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -41,6 +43,6 @@ try {
   code = 1;
 } finally {
   await browser.close();
-  server.close();
+  server?.close();
   process.exit(code);
 }
