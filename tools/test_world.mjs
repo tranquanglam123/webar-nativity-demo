@@ -1,7 +1,7 @@
 // Desktop test of world mode with the fake WebXR runtime (tools/xr-mock.js).
 // Walks the whole flow: route -> Start AR -> reticle -> tap to place -> anchor ->
 // walk around (the star must stay at the same spot in the room) -> move -> exit.
-// usage: node tools/test_world.mjs <screenshotDir>
+// usage: node tools/test_world.mjs <screenshotDir>   (BASE_URL=https://... to test the live site)
 import puppeteer from "puppeteer-core";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +12,8 @@ await mkdir(dir, { recursive: true });
 const mock = await readFile(new URL("./xr-mock.js", import.meta.url), "utf8");
 const A33_CHROME = "Mozilla/5.0 (Linux; Android 14; SM-A336E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
-const server = await serve(8097);
+const BASE = process.env.BASE_URL || "http://localhost:8097/";
+const server = process.env.BASE_URL ? null : await serve(8097);
 const browser = await puppeteer.launch({
   executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
   headless: false,
@@ -30,7 +31,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.evaluateOnNewDocument(mock);
-  await page.goto("http://localhost:8097/");
+  await page.goto(BASE);
 
   await page.waitForFunction(() => document.querySelector("#primary .cta"), { timeout: 10000 });
   const label = await page.$eval("#primary .cta", (b) => b.textContent);
@@ -100,7 +101,7 @@ try {
   try { console.log("on-screen error:", await page.$eval("#error", (x) => x.hidden ? "(none)" : x.textContent)); } catch {}
 } finally {
   await browser.close();
-  server.close();
+  server?.close();
   const failed = results.filter((r) => !r).length;
   console.log(failed ? `${failed} FAILED` : "ALL PASSED");
   process.exit(failed ? 1 : 0);
