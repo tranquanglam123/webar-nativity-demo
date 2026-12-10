@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1030">
+  <title>Star of Bethlehem · WebAR</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/",
+      "mindar-image-three": "./vendor/mindar/mindar-image-three.prod.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="ar"></div>
+
+  <section id="intro">
+    <div class="intro-star" aria-hidden="true">&#10022;</div>
+    <h1>The Star of Bethlehem</h1>
+    <p>Point your camera at the <b>Follow the Star</b> poster and watch the star rise out of it.</p>
+    <button id="start" type="button">Tap to start</button>
+    <p class="fine">Works in Safari and Chrome. No app needed. Camera stays on your phone.</p>
+  </section>
+
+  <div id="hint" hidden>
+    <span class="dot"></span> Point at the <b>Follow the Star</b> poster
+  </div>
+
+  <div id="error" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
