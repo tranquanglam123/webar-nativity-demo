@@ -1,4 +1,4 @@
-// Desktop test of world mode with the fake WebXR runtime (tools/xr-mock.js).
+// Desktop test of the experimental world mode (?mode=world) with the fake WebXR runtime (tools/xr-mock.js).
 // Walks the whole flow: route -> Start AR -> reticle -> tap to place -> anchor ->
 // walk around (the star must stay at the same spot in the room) -> move -> exit.
 // usage: node tools/test_world.mjs <screenshotDir>   (BASE_URL=https://... to test the live site)
@@ -31,12 +31,11 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.evaluateOnNewDocument(mock);
-  await page.goto(BASE);
+  await page.goto(new URL("?mode=world", BASE).href);
 
   await page.waitForFunction(() => document.querySelector("#primary .cta"), { timeout: 10000 });
   const label = await page.$eval("#primary .cta", (b) => b.textContent);
   check("routes to world mode on Android Chrome with immersive-ar", label === "Start AR", label);
-  check("poster fallback offered", await page.$eval("#poster-link", (p) => !p.hidden));
   await page.screenshot({ path: join(dir, "1-intro.png") });
 
   await page.click("#primary .cta");

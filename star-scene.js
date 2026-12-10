@@ -108,7 +108,7 @@ function buildStarGroup() {
 }
 
 // Glitter falling from the star down to the stable / the floor.
-function buildBeam(count = 320) {
+function buildBeam(count = 180) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));

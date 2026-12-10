@@ -7,6 +7,11 @@
   <title>Star of Bethlehem · WebAR</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <!-- start downloading the tracker and the poster data while the camera permission prompt is up -->
+  <link rel="modulepreload" href="./poster.js">
+  <link rel="modulepreload" href="./vendor/mindar/mindar-image-three.prod.js">
+  <link rel="modulepreload" href="./vendor/mindar/controller-mGt1s8dJ.js">
+  <link rel="preload" href="./targets/star.mind" as="fetch" crossorigin>
   <script type="importmap">
   {
     "imports": {
@@ -23,11 +28,8 @@
   <section id="intro">
     <div class="intro-star" aria-hidden="true">&#10022;</div>
     <h1>The Star of Bethlehem</h1>
-    <p id="route-text">Checking what your phone can do…</p>
+    <p id="route-text">Opening the camera…</p>
     <div id="primary"></div>
-    <p id="poster-link" hidden>
-      <button type="button" class="link">Or use the poster instead</button>
-    </p>
     <p class="fine">No app needed. The camera stays on your phone.</p>
   </section>
 
@@ -41,7 +43,8 @@
   </div>
 
   <div id="hint" hidden>
-    <span class="dot"></span> Point at the <b>Follow the Star</b> poster
+    <img src="./assets/marker-thumb.jpg" alt="">
+    <span>Point at the<br><b>Follow the Star</b> sign</span>
   </div>
 
   <div id="error" hidden></div>

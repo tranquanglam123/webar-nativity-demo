@@ -37,15 +37,18 @@ export async function startPoster() {
   const mindar = new MindARThree({
     container: $("ar"),
     imageTargetSrc: params.get("target") || "./targets/star.mind", // ?target= is for testing other markers
-    uiScanning: "no",
-    uiLoading: "yes",
-    uiError: "yes",
+    uiScanning: "no", // our own hint shows what to point at
+    uiLoading: "no", // the intro screen already says "Opening camera"
+    uiError: "no", // app.js explains camera problems and offers a retry
     filterMinCF: 0.0001, // less jitter
     filterBeta: 0.01, // still responsive when the phone moves
     warmupTolerance: 2, // show after 2 good frames (default 5)
     missTolerance: 12, // ride out ~0.4 s of shaky frames before calling it lost (default 5)
   });
   const { renderer, scene, camera } = mindar;
+  // Phones report a device pixel ratio of 2.5-3: drawing the 3D layer at full resolution costs
+  // the GPU that the image tracker needs. 1.5 is still sharp for glowing, soft-edged content.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -90,8 +93,15 @@ export async function startPoster() {
     held.gyro.copy(gyro.q);
   };
 
+  // The camera delivers ~30 frames a second and the tracker updates the pose at most that often,
+  // so drawing at the screen's 90-120 Hz only steals GPU time from tracking. Draw at ~30 fps.
+  const FRAME = 1 / 30 - 0.004;
+  let since = FRAME;
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), 0.05);
+    since += clock.getDelta();
+    if (since < FRAME) return;
+    const dt = Math.min(since, 0.1);
+    since = 0;
     const t = clock.elapsedTime;
 
     let vis = 0;
@@ -124,7 +134,16 @@ export async function startPoster() {
     renderer.render(scene, camera);
   });
 
-  await mindar.start();
+  try {
+    await mindar.start();
+  } catch (e) {
+    // leave nothing behind, so a retry starts clean
+    renderer.setAnimationLoop(null);
+    try { mindar.video?.srcObject?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { mindar.controller?.stopProcessVideo(); } catch {}
+    $("ar").replaceChildren();
+    throw e;
+  }
   window.__ar = { mode: "poster", mindar, anchor, isTracking: () => tracking, isVisible: () => content.visible };
 }
 
